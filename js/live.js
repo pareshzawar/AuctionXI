@@ -176,6 +176,20 @@ function renderStage() {
       <section class="stage-teams" style="--n:${Math.min(Math.max(n, 1), 8)}">${purses(A, { size: 'stage', viewer: viewer() })}</section>
       <div class="stage-ticker">${ticker(A, { size: 'stage', scroll: true }) || '<div style="height:64px"></div>'}</div>
     </div></div>`;
+  fitStageComm();
+}
+
+// A long commentary line (a team introduction, say) shrinks to fit three lines instead of being
+// cut off: 28px for short lines, down to 18px for the longest.
+function fitStageComm() {
+  const p = document.querySelector('.stage-comm p');
+  if (!p) return;
+  p.style.webkitLineClamp = 'none'; // measure the whole line; the clamp stays as a last resort
+  for (let size = 28; size >= 18; size -= 2) {
+    p.style.setProperty('--comm-size', `${size}px`);
+    if (p.scrollHeight <= size * 1.25 * 3 + 2) break;
+  }
+  p.style.webkitLineClamp = '';
 }
 
 // Beside a player's profile on the stage (shown by the organisers outside bidding).
