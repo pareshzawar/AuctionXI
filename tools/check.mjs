@@ -278,3 +278,69 @@ ok(['waiting', 'Waiting list', 'cancelled', 'Registration cancelled', 'Withdrawn
   const msg = E.ladderError(170, 50, rules);
   ok(good && bad && /165.*180/.test(msg), `bid steps: 165/180 ok, 170 not (${msg})`);
 }
+
+// Meet the teams and captain humour: intro lines in all three languages, jokes about what the
+// captain loves now and then on buys, none with humour off; player punchlines when they come up.
+{
+  const C = await import(root + '/js/commentary.js');
+  const base = () => {
+    const a = E.normalize({ meta: { name: 'SPL 2026', round: 1 }, rules: s.rules, teams: JSON.parse(JSON.stringify(teams)), players, sales: {}, log: {} });
+    for (const [pid, p] of Object.entries(players)) if (p.allottedTeam) a.sales[pid] = { team: p.allottedTeam, price: E.allottedPrice(p, s.rules), allotted: true };
+    return a;
+  };
+  ok(teams.T1.captainLoves === 'crab' && teams.T1.captainNick === 'Crab King' && /crab leg/.test(teams.T1.captainLine) && /\{c\}/.test(teams.T1.captainJokes), 'teams CSV: captain nickname, loves, punchline and one-liners');
+  for (const lang of ['en', 'hi', 'mr']) {
+    const a = base();
+    const said = [];
+    const c = C.createCommentator({ lang, onLine: (l) => said.push(l.text) });
+    c.update(a);
+    a.log.i0 = { type: 'intro', team: null, at: 1 };
+    a.log.i1 = { type: 'intro', team: 'T1', at: 2 };
+    c.update(a);
+    const cap = E.leadersOf(a, 'T1').C.name;
+    ok(said.length === 2 && said[1].includes('Sunrise Strikers') && said[1].includes(cap) && said[1].includes('Crab King') && said[1].includes('crab leg'), `team intro (${lang}): ${said[1]}`);
+  }
+  // Buys by the crab-loving captain's team: over a dozen sales, some joke about the captain.
+  const a = base();
+  const said = [];
+  const c = C.createCommentator({ onLine: (l) => said.push(l.text) });
+  c.update(a);
+  const pool = Object.keys(players).filter((id) => !players[id].allottedTeam).slice(0, 12);
+  pool.forEach((pid, i) => { a.sales[pid] = { team: 'T1', price: 50 + i * 10 }; a.log[`s${i}`] = { type: 'sold', playerId: pid, team: 'T1', amount: 50 + i * 10, at: 10 + i }; });
+  c.update(a);
+  const capLines = said.filter((t) => /claw|crab|pinch|Crab King/i.test(t));
+  ok(capLines.length >= 3 && capLines.length < said.length, `captain jokes on some buys (${capLines.length} of ${said.length}): ${capLines[0]}`);
+  const plain = base();
+  plain.rules = { ...plain.rules, humour: 'normal' };
+  const quiet = [];
+  const c2 = C.createCommentator({ onLine: (l) => quiet.push(l.text) });
+  c2.update(plain);
+  pool.forEach((pid, i) => { plain.sales[pid] = { team: 'T1', price: 50 + i * 10 }; plain.log[`s${i}`] = { type: 'sold', playerId: pid, team: 'T1', amount: 50 + i * 10, at: 10 + i }; });
+  c2.update(plain);
+  ok(quiet.length === 12 && !quiet.some((t) => /claw|crab|pinch/i.test(t)), 'humour normal: no captain jokes');
+  // Unknown love: the generic jokes use the word as typed.
+  const g = base();
+  g.teams.T2 = { ...g.teams.T2, captainLoves: 'kanda poha' };
+  const gs = [];
+  const c3 = C.createCommentator({ onLine: (l) => gs.push(l.text) });
+  c3.update(g);
+  g.log.x = { type: 'intro', team: 'T2', at: 5 };
+  c3.update(g);
+  ok(/kanda poha/.test(gs[0]), `intro joke about any love: ${gs[0]}`);
+  const fact = C.captainFacts(base(), 'T4');
+  ok(fact.call === 'Biryani Bhai' && fact.loves[0] === 'biryani' && fact.custom.length === 1, 'captain facts: nickname, loves, one-liners');
+}
+
+// Player intro before bidding: on by default, in the questionnaire, nickname and punchline in the players CSV
+{
+  ok(E.withDefaults({}).playerIntro === 8, 'players are introduced for 8 s by default');
+  const q = csv.importSetup([{ key: 'player_intro_seconds', answer: '12' }], {}, {});
+  ok(q.rules.playerIntro === 12 && !q.warnings.length, 'questionnaire: player_intro_seconds');
+  const jay = Object.values(players).find((p) => p.nickname === 'Rocket');
+  ok(jay && /visa/.test(jay.punchline), 'players CSV: nickname and punchline');
+  const back = csv.importPlayers(csv.parseCSV(csv.playersToCSV({ X1: { name: 'Om', role: 'bat', nickname: 'Omi', punchline: 'Six, then sleep.' } })), s.rules).players;
+  ok(Object.values(back)[0].nickname === 'Omi' && Object.values(back)[0].punchline === 'Six, then sleep.', 'players export → import keeps nickname and punchline');
+  const rules = JSON.parse(fs.readFileSync(`${root}/database.rules.json`, 'utf8'));
+  ok(/!data\.parent\(\)\.child\('intro'\)\.exists\(\)/.test(rules.rules.auctions.$aid.live.bid['.write']), 'database refuses phone bids during a player\'s introduction');
+}
+

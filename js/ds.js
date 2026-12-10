@@ -51,12 +51,12 @@ export function statGrid(stats, { size = '', columns } = {}) {
     + '</div>';
 }
 
-function photo(p, cls) {
+export function photo(p, cls) {
   const url = p.photoData || photoUrl(p.photoUrl);
   return `<div class="${cls}">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.replaceWith(document.createTextNode('${esc(initials(p.name))}'))">` : esc(initials(p.name))}</div>`;
 }
 
-const metaLine = (p) => [p.age ? `Age ${p.age}` : null, battingLabel(p), bowlingLabel(p), p.locality].filter(Boolean).join(' · ');
+const metaLine = (p) => [p.nickname ? `“${p.nickname}”` : null, p.age ? `Age ${p.age}` : null, battingLabel(p), bowlingLabel(p), p.locality].filter(Boolean).join(' · ');
 const dash = (v) => (v == null || v === '' ? '—' : String(v));
 
 // Batting first (matches, runs, strike rate, highest), then bowling (wickets, economy).
@@ -109,11 +109,12 @@ export function playerCard(p, o) {
     + '</article>';
 }
 
-export function countdown(remaining, total, { size = '' } = {}) {
+// label: fixed text instead of "Bidding open / Going once…" (e.g. a player's introduction).
+export function countdown(remaining, total, { size = '', label: fixed = '' } = {}) {
   const rem = Math.max(0, Math.min(total, remaining));
   const frac = total ? rem / total : 0;
-  const warn = rem <= 5;
-  const label = rem === 0 ? 'Closing' : frac <= 0.2 ? 'Going twice' : frac <= 0.5 ? 'Going once' : 'Bidding open';
+  const warn = rem <= 5 && !fixed;
+  const label = fixed || (rem === 0 ? 'Closing' : frac <= 0.2 ? 'Going twice' : frac <= 0.5 ? 'Going once' : 'Bidding open');
   return `<div class="${cx('ax-count', warn && 'ax-count-warn', size === 'stage' && 'ax-count-stage')}" role="timer" aria-live="off">`
     + `<div class="ax-count-head"><span class="ax-k">${label}</span><span class="ax-count-n">${String(Math.ceil(rem)).padStart(2, '0')}</span></div>`
     + `<div class="ax-count-track"><div class="ax-count-fill" style="width:${Math.round(frac * 100)}%"></div></div></div>`;
@@ -160,7 +161,7 @@ export function startCountdowns(now) {
       const until = Number(el.dataset.until);
       const total = Number(el.dataset.total) / 1000;
       if (!until || !total) return;
-      el.innerHTML = countdown((until - now()) / 1000, total, { size: el.dataset.size });
+      el.innerHTML = countdown((until - now()) / 1000, total, { size: el.dataset.size, label: el.dataset.label || '' });
     });
   }, 250);
 }

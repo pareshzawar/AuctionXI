@@ -32,6 +32,8 @@ node tools/build-tokens.mjs        # rebuild css/tokens.css after updating desig
 - `js/csv.js`: CSV templates and the tournament setup questionnaire.
 - `js/ds.js`: design-system components (see `design/README.md`). Follow the design system's content rules: no emoji, gold only for "now", words carry status.
 - `js/actions.js`: every database write.
+- `js/commentary.js`: the built-in commentary, its punchlines and the captain jokes (by what the captain loves).
+- `js/cricheroes.js`: the CricHeroes stats helper (runs in the organiser's own CricHeroes tab) and its card.
 - `js/views.js`: shared HTML fragments.
 - `js/admin.js`, `js/live.js`, `js/home.js`, `js/results.js`: one per page.
 

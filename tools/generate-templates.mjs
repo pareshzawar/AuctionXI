@@ -41,10 +41,11 @@ w('sample_tournament_setup.csv', csv.setupToCSV({ name: 'Society Premier League 
 
 // Captains are marked in the sample players file, so the team captain columns stay blank here.
 w('sample_teams.csv', csv.toCSV(csv.TEAM_COLUMNS, [
-  ['T1', 'Sunrise Strikers', 'SUN', csv.TEAM_COLORS[0], '', '', 'Mr. Kulkarni', ''],
-  ['T2', 'Royal Warriors', 'ROY', csv.TEAM_COLORS[1], '', '', 'Mrs. Desai', ''],
-  ['T3', 'Thunder Kings', 'THU', csv.TEAM_COLORS[2], '', '', 'Mr. Iyer', ''],
-  ['T4', 'Green Giants', 'GRN', csv.TEAM_COLORS[3], '', '', 'Mr. Khan', ''],
+// Captain nicknames, loves and punchlines show off Meet the teams and the commentary's captain jokes.
+  ['T1', 'Sunrise Strikers', 'SUN', csv.TEAM_COLORS[0], '', '', 'Mr. Kulkarni', '', '', 'Crab King', 'crab', 'Never drops a catch, or a crab leg.', 'Crab party at {c}\'s place if the Strikers win!'],
+  ['T2', 'Royal Warriors', 'ROY', csv.TEAM_COLORS[1], '', '', 'Mrs. Desai', '', '', 'Machhi', 'fish fry', 'Can smell a bargain like fresh surmai at the market.', ''],
+  ['T3', 'Thunder Kings', 'THU', csv.TEAM_COLORS[2], '', '', 'Mr. Iyer', '', '', '', 'cutting chai', 'Runs on chai and confidence. Mostly chai.', ''],
+  ['T4', 'Green Giants', 'GRN', csv.TEAM_COLORS[3], '', '', 'Mr. Khan', '', '', 'Biryani Bhai', 'biryani', '', 'Biryani is on {c} if the Giants make the final.'],
 ]));
 
 const first = ['Aarav', 'Vivaan', 'Aditya', 'Kabir', 'Ishaan', 'Reyansh', 'Arnav', 'Dhruv', 'Kunal', 'Nikhil', 'Pranav', 'Rahul', 'Siddharth', 'Tanmay', 'Varun', 'Yash', 'Harsh', 'Manish', 'Omkar', 'Pratik', 'Rohit', 'Saurabh', 'Tushar', 'Vedant', 'Akash', 'Chirag', 'Gaurav', 'Jay', 'Neel', 'Parth', 'Sahil', 'Atharva'];
@@ -63,7 +64,7 @@ const row = (i, name, role, team = '', as = '', pool = 'C') => {
   const bowl = bowls ? [['Right', 'Medium'], ['Right', 'Fast'], ['Right', 'Off-spin'], ['Left', 'Spin'], ['Right', 'Leg-spin'], ['Left', 'Medium-fast']][Math.floor(r() * 6)] : ['', ''];
   return [`P${String(i).padStart(3, '0')}`, name, role, pool, '', r() < 0.75 ? 'Right' : 'Left', ...bowl, 16 + Math.floor(r() * 32),
     `${'ABCD'[Math.floor(r() * 4)]}-${100 + Math.floor(r() * 800)}`, '', Math.floor(r() * 15), role === 'Bowler' ? Math.floor(r() * 80) : Math.floor(r() * 450),
-    bowls ? Math.floor(r() * 20) : 0, (95 + r() * 90).toFixed(1), String(10 + Math.floor(r() * 60)), bowls ? (7 + r() * 6).toFixed(1) : '', '', '', team, as, ''];
+    bowls ? Math.floor(r() * 20) : 0, (95 + r() * 90).toFixed(1), String(10 + Math.floor(r() * 60)), bowls ? (7 + r() * 6).toFixed(1) : '', '', '', team, as, '', '', ''];
 };
 const rows = leaders.map(([name, role, team, as], i) => row(i + 1, name, role, team, as, as === 'C' ? 'A' : 'B'));
 for (let i = 9; i <= 44; i++) {
@@ -73,5 +74,8 @@ for (let i = 9; i <= 44; i++) {
   used.add(name);
   rows.push(row(i, name, role, '', '', i <= 16 ? 'A' : i <= 30 ? 'B' : 'C')); // Pool A = strongest
 }
-rows.slice(-2).forEach((row) => { row[row.length - 1] = 'waiting'; }); // two on the waiting list
+rows.slice(-2).forEach((row) => { row[row.length - 3] = 'waiting'; }); // two on the waiting list
+// A few nicknames and punchlines (read out when the player comes up).
+const fun = [[9, 'Rocket', 'Hits sixes so high the ball needs a visa.'], [10, '', 'Has never been run out. Has never run either.'], [12, 'Yorker King', 'Bowls yorkers at toes and bargains at the vegetable market.'], [17, 'Professor', 'Reads the pitch like a newspaper.']];
+for (const [i, nick, line] of fun) { const row = rows[i - 1]; row[row.length - 2] = nick; row[row.length - 1] = line; }
 w('sample_players.csv', csv.toCSV(csv.PLAYER_COLUMNS, rows));

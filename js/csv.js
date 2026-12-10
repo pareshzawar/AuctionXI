@@ -10,24 +10,27 @@ import { ROLES, roleId, withDefaults, DEFAULT_RULES, PICK_ORDERS, PURSE_VISIBILI
 export const PLAYER_COLUMNS = [
   'id', 'name', 'role', 'pool', 'base_price', 'batting_hand', 'bowling_arm', 'bowling_type', 'age',
   'locality', 'photo_url', 'matches', 'runs', 'wickets', 'strike_rate', 'highest_score', 'economy', 'notes', 'cricheroes_url',
-  'allotted_team', 'allotted_as', 'list',
+  'allotted_team', 'allotted_as', 'list', 'nickname', 'punchline',
 ];
 
 // Only `name` is required. captain / vice_captain: player names; they become the team's leaders
 // (added to the player list if they are not in the players file).
-export const TEAM_COLUMNS = ['id', 'name', 'short_name', 'color', 'captain', 'vice_captain', 'owner', 'sponsor', 'logo_url'];
+// captain_nickname, captain_loves (crab, fish, chai…), captain_punchline and captain_one_liners
+// (separated by |) are for "Meet the teams" and the commentary's jokes about the captain.
+export const TEAM_COLUMNS = ['id', 'name', 'short_name', 'color', 'captain', 'vice_captain', 'owner', 'sponsor', 'logo_url',
+  'captain_nickname', 'captain_loves', 'captain_punchline', 'captain_one_liners'];
 
 const PLAYER_EXAMPLE = [
-  ['P001', 'Vikram Rao', 'All-rounder', 'A', '', 'Right', 'Left', 'Spin', '32', 'Wing A - 410', '', '12', '340', '9', '142.5', '58*', '9.2', '', 'https://cricheroes.com/player-profile/123/vikram-rao', 'T1', 'C', ''],
-  ['P002', 'Amit Shah', 'Wicket-keeper', 'B', '', 'Left', '', '', '34', 'Wing A - 105', '', '8', '150', '0', '118', '33', '', '', '', 'T1', 'VC', ''],
-  ['P003', 'Sanjay Mehta', 'Batter', 'A', '', 'Right', 'Right', 'Off-spin', '29', 'Wing B - 202', '', '10', '410', '1', '165.3', '71', '12', '', '', 'T2', 'C', ''],
-  ['P004', 'Rohan Patil', 'Bowler', 'B', '', 'Right', 'Right', 'Fast', '28', 'Wing B - 302', '', '12', '90', '14', '', '', '8.4', 'Opening bowler', '', '', '', ''],
-  ['P005', 'Nikhil Joshi', 'Batter', 'C', '', 'Left', '', '', '41', 'Wing D - 201', '', '', '', '', '', '', '', 'Available on weekends only', '', '', '', 'waiting'],
+  ['P001', 'Vikram Rao', 'All-rounder', 'A', '', 'Right', 'Left', 'Spin', '32', 'Wing A - 410', '', '12', '340', '9', '142.5', '58*', '9.2', '', 'https://cricheroes.com/player-profile/123/vikram-rao', 'T1', 'C', '', 'Vicky', 'Bowls left-arm spin, bats like someone late for dinner.'],
+  ['P002', 'Amit Shah', 'Wicket-keeper', 'B', '', 'Left', '', '', '34', 'Wing A - 105', '', '8', '150', '0', '118', '33', '', '', '', 'T1', 'VC', '', '', ''],
+  ['P003', 'Sanjay Mehta', 'Batter', 'A', '', 'Right', 'Right', 'Off-spin', '29', 'Wing B - 202', '', '10', '410', '1', '165.3', '71', '12', '', '', 'T2', 'C', '', '', ''],
+  ['P004', 'Rohan Patil', 'Bowler', 'B', '', 'Right', 'Right', 'Fast', '28', 'Wing B - 302', '', '12', '90', '14', '', '', '8.4', 'Opening bowler', '', '', '', '', 'Express', 'Fastest bowler in the society. Also fastest to the snacks table.'],
+  ['P005', 'Nikhil Joshi', 'Batter', 'C', '', 'Left', '', '', '41', 'Wing D - 201', '', '', '', '', '', '', '', 'Available on weekends only', '', '', '', 'waiting', '', ''],
 ];
 
 const TEAM_EXAMPLE = [
-  ['T1', 'Wing A Tigers', 'TIG', '#4f9dff', 'Vikram Rao', 'Amit Shah', 'Mr. Kulkarni', 'Kulkarni Motors', ''],
-  ['T2', 'Wing B Warriors', 'WAR', '#ff8a3d', 'Sanjay Mehta', '', '', '', ''],
+  ['T1', 'Wing A Tigers', 'TIG', '#4f9dff', 'Vikram Rao', 'Amit Shah', 'Mr. Kulkarni', 'Kulkarni Motors', '', 'Crab King', 'crab', 'Never drops a catch, or a crab leg.', 'Crab party at Vicky\'s place if the Tigers win! | {c} has already booked the crab curry.'],
+  ['T2', 'Wing B Warriors', 'WAR', '#ff8a3d', 'Sanjay Mehta', '', '', '', '', '', 'fish fry', '', ''],
 ];
 
 // Design-system default team colours (team-1 … team-8, night theme).
@@ -168,6 +171,8 @@ export function importPlayers(rows, rules, existingIds = []) {
       allottedTeam: team,
       allottedAs: team ? as : null,
       allottedPrice: team && r.retained_price ? num(r.retained_price) : null,
+      nickname: (r.nickname || '').trim() || null,
+      punchline: (r.punchline || '').trim() || null,
     };
   });
   return { players, warnings };
@@ -189,6 +194,10 @@ export function importTeams(rows) {
       logoUrl: r.logo_url || null,
       captainName: (r.captain || r.captain_name || '').trim() || null,
       vcName: (r.vice_captain || r['vice-captain'] || r.vc || r.vicecaptain || '').trim() || null,
+      captainNick: (r.captain_nickname || '').trim() || null,
+      captainLoves: (r.captain_loves || '').trim() || null,
+      captainLine: (r.captain_punchline || '').trim() || null,
+      captainJokes: String(r.captain_one_liners || '').split('|').map((x) => x.trim()).filter(Boolean).join('\n') || null,
     };
   });
   return { teams, warnings };
@@ -198,7 +207,7 @@ export function playersToCSV(players) {
   return toCSV(PLAYER_COLUMNS, Object.entries(players).map(([id, p]) => [
     id, p.name, ROLES[roleId(p.role)].name, p.category, p.basePrice,
     { R: 'Right', L: 'Left' }[battingHandOf(p)] || '', { R: 'Right', L: 'Left' }[bowlingArmOf(p)] || '', bowlingTypeOf(p) || '',
-    p.age, p.locality, p.photoUrl, p.matches, p.runs, p.wickets, p.strikeRate, p.highest, p.economy, p.notes, p.cricheroesUrl, p.allottedTeam, p.allottedAs, p.list === 'waiting' ? 'waiting' : p.list === 'cancelled' ? 'cancelled' : '',
+    p.age, p.locality, p.photoUrl, p.matches, p.runs, p.wickets, p.strikeRate, p.highest, p.economy, p.notes, p.cricheroesUrl, p.allottedTeam, p.allottedAs, p.list === 'waiting' ? 'waiting' : p.list === 'cancelled' ? 'cancelled' : '', p.nickname, p.punchline,
   ]));
 }
 
@@ -314,6 +323,7 @@ function setupFields() {
     (m, r, v, warn) => { const l = /hing|hindi/i.test(v) ? 'hi' : /mar|मराठी/i.test(v) ? 'mr' : /eng/i.test(v) || !v ? 'en' : null; if (l) r.commentaryLang = l; else warn(`commentary_language: "${v}" should be english, hinglish or marathi`); }]);
   f.push(['Bidding', 'commentary_humour', 'Commentary humour (high / normal)', 'high = punchlines and jokes about the auction and the money; normal = just the facts',
     (m, r) => (r.humour === 'normal' ? 'normal' : 'high'), (m, r, v) => { r.humour = /^(n|normal|plain|off|no)/i.test(v) ? 'normal' : 'high'; }]);
+  number('Bidding', 'player_intro_seconds', 'Introduce each player for how many seconds before bidding opens? (0 = off)', 'e.g. 8. The stage and phones show the player\'s details, stats and punchline, and the commentary introduces them', 'playerIntro');
   number('Bidding', 'unsold_rounds', 'How many times unsold players come back for another round', 'e.g. 1', 'unsoldRounds');
 
   for (const [key, q, help] of HOUSE_RULE_QUESTIONS) {

@@ -4,7 +4,7 @@
 import { esc } from './ui.js';
 import { money, teamSummary, bidLimit, category, basePrice, nextBid, roleId, ROLES, pool, canSeePurse, canSeeMaxBid, canSeeBid, leaderLabel, minBase, hasVC, vcCanBid, reserves, PURSE_VISIBILITY, variedBudgets, battingLabel, bowlingLabel, inAuction, isWaiting, isCancelled, searchPlayers, leadersOf } from './engine.js';
 import { seasonsOf, teamPast, findTeam, peopleText } from './history.js';
-import { playerCard, bidPanel, teamPurse, salesTicker, badge, teamBadge, price, playerTable } from './ds.js';
+import { playerCard, bidPanel, teamPurse, salesTicker, badge, teamBadge, price, playerTable, photo, statGrid, playerStats, countdown } from './ds.js';
 
 export function playerStatus(a, pid) {
   const s = a.sales[pid];
@@ -61,6 +61,68 @@ export function livePanel(a, size = '', viewer = { role: 'admin' }) {
     status: bidding ? 'live' : live.status === 'sold' ? 'sold' : live.status === 'unsold' ? 'unsold' : 'paused',
     timer: bidding && b.until && timerTotal ? { until: b.until, total: timerTotal } : null,
   });
+}
+
+// While a player is introduced (live.intro, before the bidding opens): nickname, the organisers'
+// punchline, base price and a countdown to the bidding. '' at any other time.
+export function introPanel(a, size = '') {
+  const live = a.live;
+  const p = live && a.players[live.playerId];
+  if (!p || live.status !== 'bidding' || !live.intro) return '';
+  const stage = size === 'stage';
+  const total = Math.max(1, Number(a.rules.playerIntro) || 8);
+  const label = 'Bidding opens in';
+  return `<section class="ax-bidpanel intro-panel${stage ? ' ax-bidpanel-stage' : ''}" aria-live="polite">
+    <div class="ax-bp-head"><span class="ax-k">Meet the player</span>${badge('upcoming', { text: 'Introduction', size: stage ? 'lg' : '' })}</div>
+    ${p.nickname ? `<p class="intro-nick">“${esc(p.nickname)}”</p>` : ''}
+    ${p.punchline ? `<blockquote class="intro-line">${esc(p.punchline)}</blockquote>` : `<p class="intro-plain">A good look at ${esc(p.name.split(/\s+/)[0])} before the bids.</p>`}
+    <div data-until="${Number(live.intro)}" data-total="${total * 1000}" data-size="${esc(size)}" data-label="${label}">${countdown(total, total, { size, label })}</div>
+    <div class="ax-bp-row"><div class="ax-kv"><span class="ax-k">Base price</span>${price(basePrice(p, a.rules), a.rules)}</div></div>
+  </section>`;
+}
+
+// Introducing a team (control room → Meet the teams): banner, captain with photo, nickname, what
+// they love, stats and the organisers' punchline, then the vice-captain. With no team: all teams.
+export function teamIntro(a, id, { stage = false } = {}) {
+  const ids = Object.keys(a.teams);
+  const t = a.teams[id];
+  if (!t) {
+    return `<div class="team-intro-all${stage ? ' team-intro-stage' : ''}" style="grid-column:1/-1">
+      <h2 class="stage-board-title">Meet the teams <span>${ids.length} teams</span></h2>
+      <div class="team-intro-grid">${ids.map((tid) => {
+        const x = a.teams[tid];
+        const cap = leadersOf(a, tid).C;
+        return `<div class="team-intro-tile" style="--c:${esc(x.color || '#f2b84b')}">${cap ? photo(cap, 'stage-tile-photo') : ''}
+          <div><b>${esc(x.name)}</b><small>${esc([cap?.name || x.captainName, x.captainNick && `“${x.captainNick}”`].filter(Boolean).join(' '))}</small></div></div>`;
+      }).join('')}</div></div>`;
+  }
+  const l = leadersOf(a, id);
+  const C = l.C;
+  const VC = l.VC;
+  const vcName = VC?.name || t.vcName;
+  const vcStats = VC ? playerStats(VC).filter((x) => ['Matches', 'Runs', 'Wickets'].includes(x.label)) : [];
+  return `<div class="team-intro${stage ? ' team-intro-stage' : ''}" style="--c:${esc(t.color || '#f2b84b')};grid-column:1/-1">
+    <div class="team-intro-head">
+      ${t.bannerData ? `<img class="team-intro-banner" src="${esc(t.bannerData)}" alt="">` : `<div class="team-intro-banner team-profile-nobanner"><span>${esc(t.short || t.name.slice(0, 3))}</span></div>`}
+      <div style="min-width:0"><span class="ax-k">Meet the teams · ${ids.indexOf(id) + 1} of ${ids.length}</span><h2>${esc(t.name)}</h2>
+        ${t.owner || t.sponsor ? `<p class="muted">${[t.owner && `Owner <b>${esc(t.owner)}</b>`, t.sponsor && `Sponsor <b>${esc(t.sponsor)}</b>`].filter(Boolean).join(' · ')}</p>` : ''}</div>
+    </div>
+    <div class="team-intro-body">
+      ${C ? photo(C, `${stage ? 'ax-photo' : 'ax-avatar'} team-intro-photo`) : ''}
+      <div class="team-intro-cap">
+        <span class="ax-k">Captain</span>
+        <h3>${esc(C?.name || t.captainName || 'To be announced')}</h3>
+        ${t.captainNick ? `<p class="intro-nick">“${esc(t.captainNick)}”</p>` : ''}
+        ${t.captainLoves ? `<p class="team-intro-loves"><span class="ax-k">Loves</span> ${esc(t.captainLoves)}</p>` : ''}
+        ${stage && C && playerStats(C).length ? statGrid(playerStats(C), { columns: 6 }) : ''}
+      </div>
+      ${!stage && C && playerStats(C).length ? `<div style="grid-column:1/-1">${statGrid(playerStats(C), { columns: 3 })}</div>` : ''}
+      ${t.captainLine || vcName ? `<div class="team-intro-side">
+        ${t.captainLine ? `<blockquote class="intro-line">${esc(t.captainLine)}</blockquote>` : ''}
+        ${vcName ? `<p class="team-intro-vc"><span class="ax-k">Vice-captain</span> <b>${esc(vcName)}</b>${vcStats.length ? `<br><span class="muted">${vcStats.map((x) => `${esc(x.value)} ${esc(x.label.toLowerCase())}`).join(' · ')}</span>` : ''}</p>` : ''}
+      </div>` : ''}
+    </div>
+  </div>`;
 }
 
 // viewer: { role, team } - decides whose remaining purse and max bid are shown.
@@ -166,6 +228,7 @@ export function feed(a, limit = 30) {
       case 'round': return `${badge('upcoming', { text: 'Round' })} Round ${esc(e.round)}: unsold players return`;
       case 'tie': return `${badge('upcoming', { text: 'Tie-break' })} ${name(e.playerId)} ${(e.teams || []).map((t) => teamBadge(a.teams[t])).join(' ')} drawn: ${teamBadge(a.teams[e.team])} ${price(e.amount, a.rules, { size: 'sm' })}`;
       case 'start': return `${badge('live')} Auction started`;
+      case 'intro': return `${badge('upcoming', { text: 'Intro' })} ${e.team ? `Introduced ${teamBadge(a.teams[e.team], { showName: true })}` : 'Meet the teams'}`;
       case 'ready': return `${badge('retained', { text: 'Ready' })} Details saved and locked`;
       case 'draft': return `${badge('upcoming', { text: 'Draft' })} Details unlocked for changes`;
       case 'end': return `${badge('paused', { text: 'Closed' })} Auction completed`;
@@ -377,7 +440,8 @@ export function teamProfile(a, id, { stage = false } = {}) {
     ${t.bannerData ? `<img class="team-profile-banner" src="${esc(t.bannerData)}" alt="">` : `<div class="team-profile-banner team-profile-nobanner"><span>${esc(t.short || t.name.slice(0, 3))}</span></div>`}
     <div class="team-profile-body">
       <h3>${esc(t.name)}</h3>
-      <p class="team-profile-leaders">${l.C || t.captainName ? `Captain <b>${esc(l.C?.name || t.captainName)}</b>` : ''}${l.VC || t.vcName ? ` · Vice-captain <b>${esc(l.VC?.name || t.vcName)}</b>` : ''}${t.owner ? ` · Owner <b>${esc(t.owner)}</b>` : ''}${t.sponsor ? ` · Sponsor <b>${esc(t.sponsor)}</b>` : ''}</p>
+      <p class="team-profile-leaders">${l.C || t.captainName ? `Captain <b>${esc(l.C?.name || t.captainName)}</b>${t.captainNick ? ` “${esc(t.captainNick)}”` : ''}` : ''}${l.VC || t.vcName ? ` · Vice-captain <b>${esc(l.VC?.name || t.vcName)}</b>` : ''}${t.owner ? ` · Owner <b>${esc(t.owner)}</b>` : ''}${t.sponsor ? ` · Sponsor <b>${esc(t.sponsor)}</b>` : ''}</p>
+      ${t.captainLine ? `<p class="team-profile-line">${esc(t.captainLine)}</p>` : ''}
       ${past ? `<ul class="team-profile-past">${past}</ul>` : ''}
       ${squad.length ? `<p class="team-profile-squad"><span class="muted">Squad ${squad.length}/${a.rules.squadSize}:</span> ${squad.map((r) => esc(r.name)).join(' · ')}</p>` : ''}
     </div>

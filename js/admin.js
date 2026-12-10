@@ -12,18 +12,20 @@ import {
   isAdmin, claimCoadmin, placeBid, undoLastBid, recordRoomSale, startPlayer, sell, markUnsold, undoLastSale,
   startAuction, nextRound, finishAuction, exportSnapshot, createMiniAuction, createMockAuction, resetAuction, deleteAuction,
   setVisibility, syncDirectory, directoryEntry, rememberOnAccount, undoSale, editSale, setTimer, lockDetails, unlockDetails, tieBreak,
+  openBidding, introduceTeam,
 } from './actions.js';
 import {
   parseCSV, importPlayers, importTeams, playerTemplate, teamTemplate, playersToCSV, toCSV, setupToCSV, importSetup,
   HOUSE_RULE_QUESTIONS, TEAM_COLORS, num,
 } from './csv.js';
 import { $, $$, esc, toast, param, download, readFile, mountHeader, pageUrl, shareUrl, watchConnection, setSession, rememberAuction, deviceCommLang, setDeviceCommLang } from './ui.js';
-import { teamBadge, badge, price, startCountdowns } from './ds.js';
-import { cardFor, livePanel, purses, feed, maxBidExplainer, profileGroups } from './views.js';
+import { teamBadge, badge, price, startCountdowns, playerStats } from './ds.js';
+import { cardFor, livePanel, purses, feed, maxBidExplainer, profileGroups, introPanel } from './views.js';
 import { createCommentator, createVoice, LANGUAGES } from './commentary.js';
 import { downloadTracker, preloadExcel } from './tracker.js';
 import { aiReady, aiSettingsCard, aiCommentLine, askAI, parseJSON, playerFacts } from './ai.js';
 import { downloadDeck } from './deck.js';
+import { cricheroesCard, wireCricheroes } from './cricheroes.js';
 import { withLeaders } from './plan.js';
 import { watchMedia, applyMedia, setPlayerPhoto, setBrand, setTeamBanner, resizeImage, matchPhotoFiles, PHOTO, PHOTO_WHOLE, LOGO, BANNER, PHOTO_ACCESS } from './media.js';
 
@@ -38,6 +40,11 @@ let tab = param('tab') || localStorage.getItem('auctionxi:admintab') || 'setup';
 let pendingRender = false;
 // Next-player panel: 'random' draw (optionally from one pool / role) or 'chit' (search by name).
 let drawMode = localStorage.getItem('auctionxi:drawmode') || null;
+// Meet the teams: ms per team (0 = manual), and whether this console moves it on (introTimers).
+let introEvery = Number(localStorage.getItem('auctionxi:introevery') ?? 20000);
+let introDriver = false;
+let introTimer = null;
+let teamTimer = null;
 let drawPool = '';
 let drawRole = '';
 let miniKeep = null;
@@ -164,6 +171,7 @@ async function boot() {
     keepBackup();
     if (A.meta.status === 'live') preloadExcel().catch(() => {});
     commentator.update(A);
+    introTimers();
     $('#title').textContent = A.meta.name;
     const st = STAGES[stageOf(A.meta)];
     $('#status').innerHTML = badge(st.badge, { text: st.text })
@@ -290,7 +298,9 @@ function setup(el) {
         ${field('Order players come up', `<select id="r-order">${Object.entries(PICK_ORDERS).map(([k, v]) => `<option value="${k}" ${k === rules.pickOrder ? 'selected' : ''}>${v}</option>`).join('')}</select>`, 'Allotted captains and vice-captains are never auctioned.')}
         <label class="check" style="margin-top:var(--space-3)"><input type="checkbox" id="r-comm" ${rules.commentary === false ? '' : 'checked'}> Live commentary on the stage, phones and here</label>
         ${field('Commentary language', `<select id="r-commlang">${Object.entries(LANGUAGES).map(([k, v]) => `<option value="${k}" ${k === rules.commentaryLang ? 'selected' : ''}>${v}</option>`).join('')}</select>`, 'The default for this tournament. Every phone can switch for itself.')}
-        ${field('Commentary humour', `<select id="r-humour"><option value="high" ${rules.humour !== 'normal' ? 'selected' : ''}>High: punchlines and jokes</option><option value="normal" ${rules.humour === 'normal' ? 'selected' : ''}>Normal: just the facts</option></select>`, 'Jokes are about the auction and the money, never about a person.')}
+        ${field('Introduce each player before bidding', `<select id="r-intro">${[[0, 'Off: bidding opens at once'], [5, '5 seconds'], [8, '8 seconds'], [12, '12 seconds'], [20, '20 seconds'], [30, '30 seconds']].map(([v, l]) => `<option value="${v}" ${Number(rules.playerIntro ?? 8) === v ? 'selected' : ''}>${l}</option>`).join('')}${[0, 5, 8, 12, 20, 30].includes(Number(rules.playerIntro ?? 8)) ? '' : `<option value="${Number(rules.playerIntro)}" selected>${Number(rules.playerIntro)} seconds</option>`}</select>`,
+          'When a player comes up, the stage and phones show their details, stats and punchline, and the commentary introduces them. Captains can bid once this time is up; the control room can open the bidding sooner.')}
+        ${field('Commentary humour', `<select id="r-humour"><option value="high" ${rules.humour !== 'normal' ? 'selected' : ''}>High: punchlines and jokes</option><option value="normal" ${rules.humour === 'normal' ? 'selected' : ''}>Normal: just the facts</option></select>`, 'Jokes are about the auction and the money. Jokes about a captain use only what you type under Teams → Captain introductions (what they love, your own one-liners). Normal turns them off too.')}
       </div>
       <div class="card">
         <h2>House rules</h2>
@@ -400,6 +410,7 @@ async function saveSetup({ quiet = false } = {}) {
     commentary: $('#r-comm').checked,
     commentaryLang: $('#r-commlang').value,
     humour: $('#r-humour').value,
+    playerIntro: Number($('#r-intro').value) || 0,
     bidMode: $('#r-mode').value,
     roleMin: Object.fromEntries(Object.keys(ROLES).map((k) => [k, n(`#role-${k}`)])),
     categories,
@@ -477,7 +488,9 @@ function teams(el) {
       <span class="hint">Only the name is required. Three-letter codes appear on the stage and phones. Type the captain${hasVC(A.rules) ? ' and vice-captain' : ''} here or in the teams CSV:
         they are matched to the player list, and anyone not in it yet is added, allotted to the team and never auctioned. Each team gets secret codes under Access and sharing.</span>
     </div>
+    ${entries.length ? captainIntroCard(entries) : ''}
     ${entries.length ? teamBannersCard(entries) : ''}`;
+  wireCaptainIntro(el);
   wireTeamBanners(el);
   wireDetailsCard(el);
 
@@ -579,9 +592,10 @@ const saved = (msg) => toast(`✓ ${msg}`, 'ok');
 // Edit one player's details in a dialog with its own Save button. Allowed even when the list is
 // locked or the auction is running: these fields never change who is in the auction or the money.
 const EDIT_FIELDS = [
-  ['name', 'Name', 'text'], ['role', 'Role', 'role'], ['battingHand', 'Bats', 'bat'], ['bowlingArm', 'Bowls', 'arm'], ['bowlingType', 'Bowling type', 'type'],
+  ['name', 'Name', 'text'], ['nickname', 'Nickname', 'text'], ['role', 'Role', 'role'], ['battingHand', 'Bats', 'bat'], ['bowlingArm', 'Bowls', 'arm'], ['bowlingType', 'Bowling type', 'type'],
   ['age', 'Age', 'num'], ['locality', 'Locality / flat wing', 'text'], ['matches', 'Matches', 'num'], ['runs', 'Runs', 'num'], ['wickets', 'Wickets', 'num'],
   ['strikeRate', 'Strike rate', 'dec'], ['highest', 'Highest score', 'text'], ['economy', 'Economy', 'dec'], ['cricheroesUrl', 'CricHeroes link', 'text'],
+  ['punchline', 'Intro punchline (shown and read out when they come up for bidding)', 'area'],
   ['notes', 'Notes', 'area'], ['scout', 'Scouting note', 'area'],
 ];
 function editPlayer(id) {
@@ -828,8 +842,10 @@ function players(el) {
         they join the team at the captain / vice-captain price when the auction starts and are never auctioned.
         To change many players, export, edit in a spreadsheet and upload again.</span>
     </div>
-    ${list.length ? photosCard(list) : ''}`;
+    ${list.length ? photosCard(list) : ''}
+    ${list.length ? `<div id="ch-wrap">${cricheroesCard(A)}</div>` : ''}`;
   wirePhotos(el);
+  wireStatsHelper(el);
 
   $('#p-template').onclick = () => download('players_template.csv', playerTemplate());
   $('#p-export').onclick = () => download(`${aid}_players.csv`, playersToCSV(A.players));
@@ -1085,6 +1101,50 @@ function brandingCard() {
 
 // A banner per team (the team's poster or logo strip): shown on its squad on phones, on the stage
 // when the team is shown, and with its past seasons.
+// What "Meet the teams" and the commentary know about each captain. Never locked: it changes no
+// rule and no money, so it can be filled in up to the last minute.
+const CAP_FIELDS = { captainNick: 'nickname', captainLoves: 'what the captain loves', captainLine: 'intro punchline', captainJokes: 'one-liners' };
+function captainIntroCard(entries) {
+  const statLine = (p) => playerStats(p).filter((x) => ['Matches', 'Runs', 'Wickets'].includes(x.label)).map((x) => `${x.value} ${x.label.toLowerCase()}`).join(' · ');
+  return `<div class="card" style="margin-top:var(--space-4)" id="cap-intro">
+    <div class="section-title"><h2>Captain introductions</h2><small class="muted">optional · for Meet the teams and the commentary</small></div>
+    <p class="muted" style="margin-top:0">Introduce each team and its captain on the stage before the first player (Control room → Big screen extras → <b>Meet the teams</b>).
+      The commentary reads it out. With humour on, it also jokes now and then about what the captain loves when their team buys or fights a bidding war
+      (crab, fish, chai, biryani, sweets, vada pav, pizza, sleep, gym, phone, movies, dance, shares, or anything else you type). Keep it friendly: the whole hall hears it.</p>
+    <div class="stack" style="gap:var(--space-3)">${entries.map(([id, t]) => {
+      const C = leadersOf(A, id).C;
+      return `<div class="cap-intro-row" data-capteam="${esc(id)}" style="border-left-color:${esc(t.color || '#888')}">
+        <p style="margin:0 0 var(--space-2)"><b>${esc(t.name)}</b> <small class="muted">Captain: ${esc(C?.name || t.captainName || 'not set yet')}${C && statLine(C) ? ` · ${esc(statLine(C))}` : ''}</small></p>
+        <div class="grid grid-3" style="gap:var(--space-2) var(--space-3)">
+          <label style="margin:0">Nickname<input data-cap="captainNick" value="${esc(t.captainNick || '')}" maxlength="40" placeholder="e.g. Captain Cool"></label>
+          <label style="margin:0">Loves<input data-cap="captainLoves" value="${esc(t.captainLoves || '')}" maxlength="80" placeholder="e.g. crab, fish fry"></label>
+          <label style="margin:0;grid-column:1/-1">Intro punchline<input data-cap="captainLine" value="${esc(t.captainLine || '')}" maxlength="200" placeholder="e.g. Has never lost a toss. Or an argument."></label>
+          <label style="margin:0;grid-column:1/-1">More one-liners for the commentary <small class="muted">(optional, one per line; used now and then when this team buys or fights a bidding war)</small>
+            <textarea data-cap="captainJokes" rows="2" maxlength="1500" placeholder="e.g. {c} has promised the team a crab party for every win.">${esc(t.captainJokes || '')}</textarea></label>
+        </div>
+      </div>`;
+    }).join('')}</div>
+    <span class="hint">The captain's stats come from their row in the players list (Players tab → Edit). In a one-liner, {c} is the captain's nickname (or first name).
+      Teams CSV columns: captain_nickname, captain_loves, captain_punchline, captain_one_liners (separate one-liners with |).</span>
+  </div>`;
+}
+
+function wireCaptainIntro(el) {
+  const card = $('#cap-intro', el);
+  if (!card) return;
+  const save = run(async (input) => {
+    const row = input.closest('[data-capteam]');
+    const f = input.dataset.cap;
+    const v = input.value.trim() || null;
+    await db.set(`${P}/teams/${row.dataset.capteam}/${f}`, v);
+    saved(`${A.teams[row.dataset.capteam]?.name}: ${CAP_FIELDS[f]} saved`);
+  });
+  card.addEventListener('change', (e) => {
+    e.stopPropagation(); // not the teams table's handler
+    if (e.target.dataset.cap && e.target.closest('[data-capteam]')) save(e.target);
+  });
+}
+
 function teamBannersCard(entries) {
   return `<div class="card" style="margin-top:var(--space-4)">
     <div class="section-title"><h2>Team banners</h2><small class="muted">optional · any shape, nothing is cropped</small><span class="spacer"></span>
@@ -1144,6 +1204,22 @@ function wireBranding(el) {
 const wholeKey = () => `auctionxi:photowhole:${aid}`;
 const wholePhotos = () => { try { return localStorage.getItem(wholeKey()) === '1'; } catch { return false; } };
 const photoSize = () => (wholePhotos() ? PHOTO_WHOLE : PHOTO);
+
+// Stats from CricHeroes (js/cricheroes.js): the card redraws itself as results arrive.
+function wireStatsHelper(el) {
+  const wrap = $('#ch-wrap', el);
+  if (!wrap) return;
+  wireCricheroes(wrap, {
+    getA: () => A,
+    save: (updates) => db.update(P, updates),
+    refresh: () => {
+      const w = $('#ch-wrap');
+      if (!w || tab !== 'players') return;
+      w.innerHTML = cricheroesCard(A);
+      wireStatsHelper(w.parentElement);
+    },
+  });
+}
 
 function photosCard(list) {
   const have = list.filter(([, p]) => p.photoData || p.photoUrl).length;
@@ -1332,7 +1408,8 @@ function control(el) {
     ${nextPlayerPanel(bidding, remaining)}
     <div class="live-grid">
       <div>${player ? cardFor(A, live.playerId) : '<div class="card"><h2>No player on the block</h2><p class="muted">Press Next player or pick one.</p></div>'}</div>
-      <div>${player ? livePanel(A) : ''}</div>
+      <div>${player ? (bidding && live.intro ? `${introPanel(A)}<p class="row" style="margin-top:var(--space-3)"><button class="btn-primary btn-lg" id="c-open">Open bidding now <kbd>B</kbd></button></p>
+        <span class="hint">Captains can bid when the countdown ends. A bid you record (team button or number key) opens the bidding at once.</span>` : livePanel(A)) : ''}</div>
     </div>
     <div class="card" style="margin-top:var(--space-4)">
       <div class="closeout">
@@ -1397,6 +1474,7 @@ function control(el) {
   if ($('#c-ai')) $('#c-ai').onchange = run(async (e) => { aiFails = 0; aiPausedUntil = 0; await db.update(`${P}/meta`, { aiCommentary: e.target.checked || null, aiStatus: null }); });
   if ($('#c-ai-retry')) $('#c-ai-retry').onclick = run(async () => { aiFails = 0; aiPausedUntil = 0; await db.set(`${P}/meta/aiStatus`, null); toast('AI will be tried on the next player', 'ok'); });
   if ($('#c-lang')) $('#c-lang').onchange = (e) => { setDeviceCommLang(e.target.value === A.rules.commentaryLang ? '' : e.target.value); commentator = makeCommentator(); commentator.update(A); e.target.blur(); render(true); };
+  if ($('#c-open')) $('#c-open').onclick = run(() => openBidding(aid, A));
   $('#c-sold').onclick = run(() => sell(aid, A));
   $('#c-unsold').onclick = run(() => markUnsold(aid, A));
   $('#c-undobid').onclick = run(() => undoLastBid(aid, A));
@@ -1577,12 +1655,24 @@ function stagePanel(bidding) {
   const v = A.meta.stageView;
   const now = v?.type === 'list' ? (v.which === 'waiting' ? 'the waiting list' : 'the players up for auction')
     : v?.type === 'player' ? `${A.players[v.id]?.name || 'a player'}'s profile`
-    : v?.type === 'history' ? `season ${v.season}` : v?.type === 'team' ? `${A.teams[v.id]?.name || 'a team'}'s profile` : (bidding ? 'the bidding' : 'the auction');
+    : v?.type === 'history' ? `season ${v.season}` : v?.type === 'team' ? `${A.teams[v.id]?.name || 'a team'}'s profile`
+    : v?.type === 'intro' ? (v.id ? `the introduction of ${A.teams[v.id]?.name || 'a team'}` : 'Meet the teams') : (bidding ? 'the bidding' : 'the auction');
+  const ids = Object.keys(A.teams);
+  const at = v?.type === 'intro' && v.id ? ids.indexOf(v.id) : -1;
   const seasons = seasonsOf(A);
-  return `<details class="card stage-extras" style="margin-top:var(--space-4)" ${v ? 'open' : ''}>
+  // Open until the first player comes up: that is when the teams are introduced.
+  return `<details class="card stage-extras" style="margin-top:var(--space-4)" ${v || !A.live ? 'open' : ''}>
     <summary class="section-title" style="cursor:pointer"><h2 style="margin:0">Big screen extras <small class="muted">(no bidding)</small></h2><small>Now showing ${esc(now)}</small><span class="spacer"></span>
       ${v ? '<button class="btn-sm btn-primary" id="sv-back">Back to the auction</button>' : ''}</summary>
     <p class="hint" style="margin-top:0">Between players: put a list, a profile or a past season on the stage. This does <b>not</b> start bidding; use <b>Next player</b> above for that.</p>
+    <div class="intro-controls">
+      <b>Meet the teams</b>
+      <button class="btn-sm btn-primary" id="sv-intro" ${bidding || !ids.length ? 'disabled' : ''}>${v?.type === 'intro' ? 'Start again' : 'Introduce all teams'}</button>
+      <select id="sv-intro-every" style="width:auto" aria-label="Time per team">${[[15000, '15 s per team'], [20000, '20 s per team'], [30000, '30 s per team'], [45000, '45 s per team'], [0, 'Manual: press Next team']].map(([ms, l]) => `<option value="${ms}" ${ms === introEvery ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      ${v?.type === 'intro' ? `<button class="btn-sm" id="sv-intro-prev" ${at <= 0 ? 'disabled' : ''}>Previous team</button><button class="btn-sm" id="sv-intro-next" ${at >= ids.length - 1 ? 'disabled' : ''}>Next team${at >= -1 && ids[at + 1] ? `: ${esc(A.teams[ids[at + 1]].name)}` : ''}</button>` : ''}
+      <select id="sv-intro-one" style="width:auto" ${bidding ? 'disabled' : ''}><option value="">Introduce one team…</option>${ids.map((id) => `<option value="${esc(id)}">${esc(A.teams[id].name)}</option>`).join('')}</select>
+    </div>
+    <span class="hint" style="display:block;margin-bottom:var(--space-3)">Before the auction, or right after Start: the stage shows each team with its banner, captain (photo, nickname, what they love, stats, punchline) and vice-captain, and the commentary introduces them aloud. Fill in the captains on the Teams tab → Captain introductions.</span>
     <p class="row">
       <button class="btn-sm" data-sv="available" ${bidding ? 'disabled title="Finish the player on the block first"' : ''}>Show players up for auction (${available.length})</button>
       <button class="btn-sm" data-sv="waiting" ${bidding || !waiting.length ? 'disabled' : ''}>Show the waiting list (${waiting.length})</button>
@@ -1623,7 +1713,46 @@ function wireStagePanel(el) {
       if (e.key === 'Escape') { input.value = ''; show(); }
     };
   }
-  if ($('#sv-back', el)) $('#sv-back', el).onclick = () => set(null);
+  if ($('#sv-back', el)) $('#sv-back', el).onclick = () => { introDriver = false; set(null); };
+  const ids = Object.keys(A.teams);
+  const v = A.meta.stageView;
+  const intro = run((team) => introduceTeam(aid, A, team, { auto: introDriver && !!introEvery }));
+  if ($('#sv-intro', el)) $('#sv-intro', el).onclick = () => { introDriver = !!introEvery; intro(null); };
+  if ($('#sv-intro-every', el)) $('#sv-intro-every', el).onchange = (e) => {
+    introEvery = Number(e.target.value) || 0;
+    localStorage.setItem('auctionxi:introevery', String(introEvery));
+    if (!introEvery) introDriver = false;
+    introTimers();
+  };
+  const at = v?.type === 'intro' && v.id ? ids.indexOf(v.id) : -1;
+  if ($('#sv-intro-next', el)) $('#sv-intro-next', el).onclick = () => intro(ids[at + 1]);
+  if ($('#sv-intro-prev', el)) $('#sv-intro-prev', el).onclick = () => intro(ids[at - 1]);
+  if ($('#sv-intro-one', el)) $('#sv-intro-one', el).onchange = (e) => { if (e.target.value) { introDriver = false; intro(e.target.value); } };
+}
+
+// A player's introduction ends by itself after rules.playerIntro seconds (this console opens the
+// bidding), and "Introduce all teams" moves on to the next team every introEvery ms, driven only
+// by the console that started it so two open consoles don't both move it on.
+function introTimers() {
+  clearTimeout(introTimer);
+  clearTimeout(teamTimer);
+  const live = A.live;
+  if (live?.status === 'bidding' && live.intro) {
+    const pid = live.playerId;
+    introTimer = setTimeout(() => {
+      if (A.live?.intro && A.live.playerId === pid) openBidding(aid, A).catch((e) => toast(e.message, 'error'));
+    }, Math.max(0, Number(live.intro) - db.now()) + 100);
+  }
+  const v = A.meta.stageView;
+  if (v?.type === 'intro' && v.auto && introDriver && introEvery && live?.status !== 'bidding') {
+    const ids = Object.keys(A.teams);
+    const i = v.id ? ids.indexOf(v.id) : -1;
+    if (i < ids.length - 1) {
+      teamTimer = setTimeout(() => {
+        if (introDriver && A.meta.stageView?.type === 'intro') introduceTeam(aid, A, ids[i + 1], { auto: true }).catch((e) => toast(e.message, 'error'));
+      }, Math.max(500, Number(v.at || 0) + introEvery - db.now()));
+    } else introDriver = false;
+  }
 }
 
 function nextPlayerPanel(bidding, remaining) {
@@ -1725,6 +1854,7 @@ function onKey(e) {
   const k = e.key.toLowerCase();
   const bidding = A.live?.status === 'bidding';
   if (k === 'n' && !bidding && A.meta.status === 'live') { if (drawMode === 'chit') { e.preventDefault(); $('#d-search')?.focus(); } else run(doNext)(); }
+  else if (k === 'b' && bidding && A.live.intro) run(() => openBidding(aid, A))();
   else if (k === 's' && bidding && A.live.bid?.team) run(() => sell(aid, A))();
   else if (k === 'u' && bidding) run(() => markUnsold(aid, A))();
   else if (k === 'z' && bidding) run(() => undoLastBid(aid, A))();

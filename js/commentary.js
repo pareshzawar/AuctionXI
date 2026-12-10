@@ -4,7 +4,7 @@
 // stage, phones and console read alike. Uses only public facts; a team's money is mentioned only
 // when the tournament shows purses to everyone.
 
-import { money, category, roleId, teamSummary, basePrice, isAllotted } from './engine.js';
+import { money, category, roleId, teamSummary, basePrice, isAllotted, leadersOf } from './engine.js';
 
 const MAX_LINES = 60;
 
@@ -55,6 +55,9 @@ const PHRASES = {
     bidMultiple: (f) => `${f.t} take it to ${f.amt}, ${f.x} times the base price.`,
     bidJoin: (f, k) => pick([`${f.t} join in at ${f.amt}.`, `Here come ${f.t}, ${f.amt}.`], k),
     bid: (f, k) => pick([`${f.t} raise to ${f.amt}.`, `${f.amt} from ${f.t}.`, `${f.t} come back with ${f.amt}.`, `${f.t} go ${f.amt}.`], k),
+    aka: (n, nick) => `${n}, better known as ${nick}`,
+    introTeam: (f) => `Introducing ${f.t}${f.n ? `, team ${f.n} of ${f.of}` : ''}. ${f.c ? `Captain ${f.c}${f.stats ? `, ${f.stats}` : ''}.` : ''}${f.vc ? ` Vice-captain ${f.vc}.` : ''}${f.owner ? ` Owned by ${f.owner}.` : ''}`,
+    introTeams: (f) => `Time to meet the ${f.of} teams of ${f.name}.`,
     voiceOn: 'Commentary on.',
   },
   hi: {
@@ -85,6 +88,9 @@ const PHRASES = {
     bidMultiple: (f) => `${f.t} ne ${f.amt} tak pahuncha diya, base price ka ${f.x} guna.`,
     bidJoin: (f, k) => pick([`${f.t} bhi aa gaye, ${f.amt}.`, `Ab ${f.t} bhi maidan mein, ${f.amt}.`], k),
     bid: (f, k) => pick([`${f.t} ne badha ke ${f.amt} kiya.`, `${f.amt}, ${f.t} se.`, `${f.t} wapas aaye ${f.amt} ke saath.`, `${f.t}: ${f.amt}.`], k),
+    aka: (n, nick) => `${n} urf ${nick}`,
+    introTeam: (f) => `Milte hain ${f.t} se${f.n ? `, team ${f.n}/${f.of}` : ''}! ${f.c ? `Captain ${f.c}${f.stats ? `, ${f.stats}` : ''}.` : ''}${f.vc ? ` Vice-captain ${f.vc}.` : ''}${f.owner ? ` Owner ${f.owner}.` : ''}`,
+    introTeams: (f) => `Chaliye milte hain ${f.name} ki ${f.of} teams se.`,
     voiceOn: 'Commentary chalu.',
   },
   mr: {
@@ -115,6 +121,9 @@ const PHRASES = {
     bidMultiple: (f) => `${f.t} ने ${f.amt} पर्यंत नेलं, मूळ किमतीच्या ${f.x} पट.`,
     bidJoin: (f, k) => pick([`${f.t} पण आले, ${f.amt}.`, `आता ${f.t} मैदानात, ${f.amt}.`], k),
     bid: (f, k) => pick([`${f.t} ने वाढवून ${f.amt} केलं.`, `${f.t} कडून ${f.amt}.`, `${f.t} परत आले, ${f.amt}.`, `${f.t}: ${f.amt}.`], k),
+    aka: (n, nick) => `${n} उर्फ ${nick}`,
+    introTeam: (f) => `भेटूया ${f.t} संघाला${f.n ? `, संघ ${f.n}/${f.of}` : ''}! ${f.c ? `कर्णधार ${f.c}${f.stats ? `, ${f.stats}` : ''}.` : ''}${f.vc ? ` उपकर्णधार ${f.vc}.` : ''}${f.owner ? ` मालक ${f.owner}.` : ''}`,
+    introTeams: (f) => `चला, ${f.name} मधील ${f.of} संघांना भेटूया.`,
     voiceOn: 'समालोचन सुरू.',
   },
 };
@@ -122,7 +131,8 @@ const PHRASES = {
 
 /* ---------------- punchlines ---------------- */
 // With humour on (the default; Setup → "Commentary humour"), lines get a friendly punchline. Jokes
-// are about the auction, the money and the drama, never about a person. Plain bids get one only
+// are about the auction, the money and the drama (captain jokes, below, use only what the
+// organisers typed about a captain). Plain bids get one only
 // now and then, so the voice keeps up.
 
 const JOKES = {
@@ -213,6 +223,293 @@ function upKind(p) {
 
 const teamName = (a, id) => a.teams[id]?.name || id;
 
+/* ---------------- captain humour ---------------- */
+// The organisers can tell the commentary about each captain (Teams tab → Captain introductions):
+// a nickname, what they love (crab, fish, chai…), an intro punchline and their own one-liners.
+// With humour on, a team's buys and bidding wars now and then get a joke about its captain's
+// favourite thing. Only what the organisers typed is used, and the jokes stay friendly: they are
+// about the captain's love of crab or chai, never about the person.
+// {c} = the captain (nickname, else first name), {love} = the favourite thing as typed.
+
+const LOVE_TOPICS = [
+  ['crab', /crab|kekda|khekda|खेकड|केकड/i],
+  ['fish', /fish|machh|machl|मास|मच्छ|bangda|surmai|pomfret|paplet|prawn|kolambi|bombil|sea ?food/i],
+  ['meat', /chicken|mutton|biryani|biriyani|kebab|kabab|non.?veg|tandoori|बिर्याणी|चिकन|मटण/i],
+  ['chai', /chai|\btea\b|cutting|चहा|चाय/i],
+  ['coffee', /coffee|कॉफी/i],
+  ['sweets', /sweet|mithai|jalebi|gulab|modak|lad+u|laddoo|rasgulla|ice.?cream|chocolate|shrikhand|puran|मोदक|लाडू|गोड/i],
+  ['street', /vada|pav|misal|bhaji|samosa|pani.?puri|golgapp|chaat|bhel|वडा|मिसळ/i],
+  ['pizza', /pizza|burger|fries|pasta/i],
+  ['sleep', /sleep|nap|neend|zop|झोप/i],
+  ['gym', /gym|fitness|workout|protein|running|marathon|cycling/i],
+  ['phone', /phone|insta|reel|whatsapp|social|selfie|mobile/i],
+  ['movies', /movie|film|bollywood|cinema|netflix|series|picture/i],
+  ['dance', /danc|music|sing|song|gaana|garba|nach/i],
+  ['stocks', /stock|share|trading|crypto|sensex|nifty|market/i],
+];
+
+const CAPTAIN_JOKES = {
+  en: {
+    any: {
+      intro: ['Off the field, {c} has one true love: {love}.', 'Fun fact: {c} would trade a hat-trick for {love}. Probably.'],
+      buy: ['{c} will celebrate the only way they know: with {love}.', 'That buy deserves a party, and {c} is already ordering {love}.', '{c} saved for this one by skipping {love}. Almost.'],
+      war: ['{c} is fighting for this one like it is the last {love} on the table.', '{c} will not let go. Not of this player, not of the {love}.'],
+    },
+    crab: {
+      intro: ['{c} loves crab. Expect some sideways running between the wickets.', 'Crab lover {c}: hard shell outside, soft inside. Just like their purse.'],
+      buy: ['{c} grabs this one with both claws!', 'Snap! {c} has a new catch. Crab curry tonight?', 'Once a crab lover gets a grip, they never let go. Ask {c}.'],
+      war: ['{c} has the claws out now.', 'Pinch, pinch! {c} is not letting go of this one.'],
+    },
+    fish: {
+      intro: ['{c} loves fish. Smooth in the water, slippery in the auction.', 'Fish lover {c} knows exactly when to bite.'],
+      buy: ['{c} has hooked a big one!', 'Catch of the day for {c}. Fry or curry?', 'Reeled in by {c}. The fish fry is on them tonight.'],
+      war: ['{c} smells a good catch and will not let it swim away.', 'The line is tight. {c} is reeling hard.'],
+    },
+    meat: {
+      intro: ['{c} loves {love}. Never chickens out of a bid. Literally.'],
+      buy: ['{c} takes it home like the last piece of {love}.', 'Winner winner, {love} dinner for {c}!'],
+      war: ['{c} is guarding this bid like a plate of {love}.'],
+    },
+    chai: {
+      intro: ['{c} runs on chai. Strong, sweet, and always one more cutting.'],
+      buy: ['Cutting chai for everyone! {c} is happy.', '{c} sealed that deal faster than chai boils over.'],
+      war: ['{c} is boiling over like chai on a high flame.'],
+    },
+    coffee: {
+      intro: ['{c} runs on coffee. Expect zero sleep and maximum bidding.'],
+      buy: ['That buy was brewed to perfection by {c}.', 'An espresso decision from {c}: quick and strong.'],
+      war: ['{c} is fully caffeinated and still bidding.'],
+    },
+    sweets: {
+      intro: ['{c} has a sweet tooth. The bids are sugar-coated, the purse not so much.'],
+      buy: ['Sweet deal for {c}. Pedhe for the whole team!', '{c} celebrates: the {love} is on them.'],
+      war: ['{c} wants this one more than the last {love}.'],
+    },
+    street: {
+      intro: ['{c} loves {love}. Fast, spicy and a little messy, just like their bidding.'],
+      buy: ['{c} grabs this one like the last {love} at the stall.', 'Done faster than a {love} order. Well played, {c}.'],
+      war: ['{c} is getting spicy now!'],
+    },
+    pizza: {
+      intro: ['{c} loves {love}. Will share the trophy, never the last slice.'],
+      buy: ['{c} orders this one with extra cheese.', 'Delivered in under thirty minutes: {c} gets their player.'],
+      war: ['{c} wants the whole thing, not just a slice.'],
+    },
+    sleep: {
+      intro: ['{c} loves sleep. Let us see if they stay awake for the bidding.'],
+      buy: ['{c} woke up just in time for that one!', 'Wide awake now: {c} strikes.'],
+      war: ['Nobody is sleeping now, least of all {c}.'],
+    },
+    gym: {
+      intro: ['{c} lives in the gym. Their bids lift heavy too.'],
+      buy: ['{c} adds some muscle to the squad.', 'Heavy lift from {c}. No spotter needed.'],
+      war: ['{c} is doing reps with that paddle.'],
+    },
+    phone: {
+      intro: ['{c} is never off the phone. Captain, please put it down for the bidding.'],
+      buy: ['{c} has already posted the story. Caption: new signing.', 'That buy is going straight on {c}\'s status.'],
+      war: ['{c} has even put the phone down for this one. It is serious.'],
+    },
+    movies: {
+      intro: ['{c} loves {love}. Expect drama, twists and a happy ending.'],
+      buy: ['Blockbuster signing for {c}!', '{c} wanted a hero for the climax, and got one.'],
+      war: ['This bidding war is pure {love}, and {c} wants the lead role.'],
+    },
+    dance: {
+      intro: ['{c} loves {love}. Watch them move when they win a bid.'],
+      buy: ['Cue the music: {c} is dancing!', '{c} has the moves, and now the player too.'],
+      war: ['{c} is not missing a beat in this bidding.'],
+    },
+    stocks: {
+      intro: ['{c} trades shares by day. Buy low, sell never.'],
+      buy: ['{c} calls it a long-term investment.', 'Bull run for {c}! Portfolio updated.'],
+      war: ['{c} is buying the dip, the peak and everything in between.'],
+    },
+  },
+  hi: {
+    any: {
+      intro: ['Field ke bahar {c} ka ek hi pyaar: {love}.', 'Fun fact: {c} hat-trick chhod denge, {love} nahi.'],
+      buy: ['{c} ab jashn manayenge, {love} ke saath.', 'Is buy ki party mein {love} pakka hai, {c}?', '{c} ne {love} ke paise bacha ke yeh player liya hai.'],
+      war: ['{c} aise lad rahe hain jaise plate mein aakhri {love} bacha ho.', '{c} peeche nahi hatenge. Na player se, na {love} se.'],
+    },
+    crab: {
+      intro: ['{c} ko kekda pasand hai. Wickets ke beech tedhi daud dekhne ko milegi.', 'Crab lover {c}: bahar se sakht, andar se naram. Bilkul unke purse ki tarah.'],
+      buy: ['{c} ne dono panjon se pakad liya!', 'Kat! {c} ka naya shikaar. Aaj raat crab curry?', 'Kekde ki pakad ek baar ho gayi to chhoot-ti nahi. {c} se poochho.'],
+      war: ['{c} ke panje ab bahar aa gaye hain.', 'Chimti pe chimti! {c} chhodne wale nahi.'],
+    },
+    fish: {
+      intro: ['{c} ko machhli pasand hai. Paani mein smooth, auction mein slippery.', 'Fish lover {c} ko pata hai kab kaatna hai.'],
+      buy: ['{c} ke kaante mein badi machhli phasi!', 'Aaj ka catch {c} ka. Fry ya curry?', '{c} ne kheench liya. Aaj fish fry unki taraf se.'],
+      war: ['{c} ko achha catch dikh gaya, ab yeh machhli tair ke nahi jaayegi.', 'Dori tight hai. {c} zor se kheench rahe hain.'],
+    },
+    meat: {
+      intro: ['{c} ko {love} pasand hai. Bid mein kabhi murgi nahi bante.'],
+      buy: ['{c} ne aakhri piece ki tarah utha liya!', 'Aaj {c} ke ghar {love} party!'],
+      war: ['{c} is bid ko {love} ki plate ki tarah bacha rahe hain.'],
+    },
+    chai: {
+      intro: ['{c} chai pe chalte hain. Kadak, meethi, aur hamesha ek aur cutting.'],
+      buy: ['Sab ke liye cutting chai! {c} khush hain.', 'Chai ubalne se pehle {c} ne deal pakki kar li.'],
+      war: ['{c} tez aanch pe chai ki tarah ubal rahe hain.'],
+    },
+    coffee: {
+      intro: ['{c} coffee pe chalte hain. Neend zero, bidding full.'],
+      buy: ['{c} ne yeh buy perfect brew kiya.', 'Espresso jaisa faisla: chhota aur strong. Wah {c}.'],
+      war: ['{c} full caffeine mein hain, bidding jaari hai.'],
+    },
+    sweets: {
+      intro: ['{c} ko meetha bahut pasand hai. Bid meethi, purse utna nahi.'],
+      buy: ['{c} ki meethi deal. Poori team ke liye pedhe!', '{c} ki taraf se {love}!'],
+      war: ['{c} ko yeh player aakhri {love} se bhi zyada chahiye.'],
+    },
+    street: {
+      intro: ['{c} ko {love} pasand hai. Fast, teekha aur thoda messy, bilkul unki bidding jaisa.'],
+      buy: ['{c} ne thele pe aakhri {love} ki tarah jhapat liya.', '{love} ke order se bhi tez. Shabaash {c}.'],
+      war: ['{c} ab teekhe ho gaye hain!'],
+    },
+    pizza: {
+      intro: ['{c} ko {love} pasand hai. Trophy share karenge, aakhri slice nahi.'],
+      buy: ['{c} ne yeh extra cheese ke saath order kiya.', 'Tees minute se pehle delivery: {c} ko player mil gaya.'],
+      war: ['{c} ko poora chahiye, sirf ek slice nahi.'],
+    },
+    sleep: {
+      intro: ['{c} ko neend bahut pyaari hai. Dekhte hain bidding tak jaage rehte hain ya nahi.'],
+      buy: ['{c} theek time pe jaag gaye!', 'Ab poori tarah jaage hain: {c} ka vaar.'],
+      war: ['Ab koi nahi so raha, {c} to bilkul nahi.'],
+    },
+    gym: {
+      intro: ['{c} gym mein hi rehte hain. Bid bhi bhaari uthate hain.'],
+      buy: ['{c} ne squad mein thoda muscle daal diya.', 'Bhaari lift {c} ki. Spotter ki zaroorat nahi.'],
+      war: ['{c} paddle se reps maar rahe hain.'],
+    },
+    phone: {
+      intro: ['{c} phone se kabhi door nahi hote. Captain, bidding ke liye phone neeche rakhiye.'],
+      buy: ['{c} ne story daal bhi di. Caption: new signing.', 'Yeh buy seedha {c} ke status pe jaayega.'],
+      war: ['{c} ne is player ke liye phone bhi neeche rakh diya. Matlab serious hai.'],
+    },
+    movies: {
+      intro: ['{c} ko {love} pasand hai. Drama, twist aur happy ending pakka.'],
+      buy: ['{c} ki blockbuster signing!', '{c} ko climax ke liye hero chahiye tha, mil gaya.'],
+      war: ['Yeh bidding pura {love} hai, aur {c} ko lead role chahiye.'],
+    },
+    dance: {
+      intro: ['{c} ko {love} pasand hai. Bid jeetenge to naachenge.'],
+      buy: ['Music bajao: {c} naach rahe hain!', '{c} ke paas moves bhi hain, ab player bhi.'],
+      war: ['{c} is bidding mein ek bhi beat miss nahi kar rahe.'],
+    },
+    stocks: {
+      intro: ['{c} din mein shares trade karte hain. Buy low, sell never.'],
+      buy: ['{c} kehte hain yeh long-term investment hai.', '{c} ka bull run! Portfolio update.'],
+      war: ['{c} dip bhi khareed rahe hain, peak bhi.'],
+    },
+  },
+  mr: {
+    any: {
+      intro: ['मैदानाबाहेर {c} यांचं एकच प्रेम: {love}.', 'गंमत म्हणजे, {c} हॅट्ट्रिक सोडतील, पण {love} नाही.'],
+      buy: ['{c} आता {love} सोबत जल्लोष करणार.', 'या खरेदीच्या पार्टीत {love} नक्की, {c}?', '{c} यांनी {love} चे पैसे वाचवून हा खेळाडू घेतला.'],
+      war: ['ताटातला शेवटचा {love} असल्यासारखे {c} लढत आहेत.', '{c} मागे हटणार नाहीत. ना खेळाडूपासून, ना {love} पासून.'],
+    },
+    crab: {
+      intro: ['{c} यांना खेकडे आवडतात. विकेट्सच्या मध्ये तिरकी धाव पाहायला मिळेल.', 'खेकडाप्रेमी {c}: बाहेरून कडक, आतून मऊ. अगदी त्यांच्या पर्ससारखे.'],
+      buy: ['{c} यांनी दोन्ही नांग्यांनी पकडलं!', 'कट्! {c} यांची नवी शिकार. आज रात्री खेकड्याचा रस्सा?', 'खेकड्याची पकड एकदा बसली की सुटत नाही. {c} यांना विचारा.'],
+      war: ['{c} यांच्या नांग्या आता बाहेर आल्या आहेत.', 'चिमटा वर चिमटा! {c} सोडणार नाहीत.'],
+    },
+    fish: {
+      intro: ['{c} यांना मासे आवडतात. पाण्यात सरळ, लिलावात निसटते.', 'मत्स्यप्रेमी {c} यांना माहीत आहे कधी गळ टाकायचा.'],
+      buy: ['{c} यांच्या गळाला मोठा मासा लागला!', 'आजचा कॅच {c} यांचा. फ्राय की कालवण?', '{c} यांनी ओढून घेतलं. आज फिश फ्राय त्यांच्याकडून.'],
+      war: ['{c} यांना चांगला मासा दिसलाय, आता तो पोहून जाणार नाही.', 'दोरी ताणलेली आहे. {c} जोर लावत आहेत.'],
+    },
+    meat: {
+      intro: ['{c} यांना {love} आवडते. बोलीत कधीच माघार नाही.'],
+      buy: ['{c} यांनी शेवटच्या तुकड्यासारखं उचललं!', 'आज {c} यांच्याकडे {love} पार्टी!'],
+      war: ['{c} ही बोली {love} च्या ताटासारखी जपत आहेत.'],
+    },
+    chai: {
+      intro: ['{c} चहावर चालतात. कडक, गोड, आणि नेहमी अजून एक कटिंग.'],
+      buy: ['सगळ्यांना कटिंग चहा! {c} खूश आहेत.', 'चहा उतू जाण्याआधी {c} यांनी सौदा पक्का केला.'],
+      war: ['{c} मोठ्या आचेवरच्या चहासारखे उकळत आहेत.'],
+    },
+    coffee: {
+      intro: ['{c} कॉफीवर चालतात. झोप शून्य, बोली पूर्ण.'],
+      buy: ['{c} यांनी ही खरेदी अगदी परफेक्ट ब्रू केली.', 'एस्प्रेसोसारखा निर्णय: छोटा आणि कडक. वा {c}.'],
+      war: ['{c} पूर्ण कॅफिनमध्ये आहेत, बोली चालूच.'],
+    },
+    sweets: {
+      intro: ['{c} यांना गोड खूप आवडतं. बोली गोड, पर्स तितकी नाही.'],
+      buy: ['{c} यांचा गोड सौदा. संपूर्ण संघाला पेढे!', '{love} {c} यांच्याकडून!'],
+      war: ['{c} यांना हा खेळाडू शेवटच्या {love} पेक्षाही जास्त हवा आहे.'],
+    },
+    street: {
+      intro: ['{c} यांना {love} आवडतो. झटपट, तिखट आणि थोडा पसारा, अगदी त्यांच्या बोलीसारखा.'],
+      buy: ['गाडीवरच्या शेवटच्या {love} सारखा {c} यांनी झडप घातली.', '{love} च्या ऑर्डरपेक्षाही वेगात. शाब्बास {c}.'],
+      war: ['{c} आता तिखट झाले आहेत!'],
+    },
+    pizza: {
+      intro: ['{c} यांना {love} आवडतो. ट्रॉफी वाटतील, शेवटचा स्लाइस नाही.'],
+      buy: ['{c} यांनी हा एक्स्ट्रा चीजसोबत ऑर्डर केला.', 'तीस मिनिटांच्या आत डिलिव्हरी: {c} यांना खेळाडू मिळाला.'],
+      war: ['{c} यांना पूर्ण हवा आहे, फक्त एक स्लाइस नाही.'],
+    },
+    sleep: {
+      intro: ['{c} यांना झोप खूप प्रिय. बघूया बोलीपर्यंत जागे राहतात का.'],
+      buy: ['{c} अगदी वेळेवर जागे झाले!', 'आता पूर्ण जागे: {c} यांचा घाव.'],
+      war: ['आता कोणीच झोपलेलं नाही, {c} तर अजिबात नाही.'],
+    },
+    gym: {
+      intro: ['{c} जिममध्येच राहतात. बोलीही वजनदार उचलतात.'],
+      buy: ['{c} यांनी संघात थोडी ताकद वाढवली.', '{c} यांची वजनदार लिफ्ट. स्पॉटरची गरज नाही.'],
+      war: ['{c} पॅडलने रेप्स मारत आहेत.'],
+    },
+    phone: {
+      intro: ['{c} फोनपासून कधीच दूर नसतात. कॅप्टन, बोलीसाठी फोन खाली ठेवा.'],
+      buy: ['{c} यांनी स्टोरी टाकली सुद्धा. कॅप्शन: नवा खेळाडू.', 'ही खरेदी थेट {c} यांच्या स्टेटसवर जाणार.'],
+      war: ['{c} यांनी या खेळाडूसाठी फोनसुद्धा खाली ठेवला. म्हणजे प्रकरण गंभीर आहे.'],
+    },
+    movies: {
+      intro: ['{c} यांना {love} आवडतात. ड्रामा, ट्विस्ट आणि हॅपी एंडिंग नक्की.'],
+      buy: ['{c} यांची ब्लॉकबस्टर खरेदी!', '{c} यांना क्लायमॅक्ससाठी हिरो हवा होता, मिळाला.'],
+      war: ['ही बोली म्हणजे पूर्ण {love}, आणि {c} यांना मुख्य भूमिका हवी आहे.'],
+    },
+    dance: {
+      intro: ['{c} यांना {love} आवडतो. बोली जिंकली की नाचणार.'],
+      buy: ['संगीत लावा: {c} नाचत आहेत!', '{c} यांच्याकडे स्टेप्स आहेत, आता खेळाडूही.'],
+      war: ['{c} या बोलीत एकही ठेका चुकवत नाहीत.'],
+    },
+    stocks: {
+      intro: ['{c} दिवसा शेअर्सचे व्यवहार करतात. कमी किमतीत घ्या, कधीच विकू नका.'],
+      buy: ['{c} म्हणतात ही दीर्घकालीन गुंतवणूक आहे.', '{c} यांची तेजी! पोर्टफोलिओ अपडेट.'],
+      war: ['{c} घसरणीतही घेत आहेत आणि उच्चांकावरही.'],
+    },
+  },
+};
+
+// The captain of a team as the commentary sees them, or null when the organisers said nothing.
+export function captainFacts(a, teamId) {
+  const t = a.teams?.[teamId];
+  if (!t) return null;
+  const C = leadersOf(a, teamId).C || null;
+  const full = C?.name || t.captainName || '';
+  const loves = String(t.captainLoves || '').split(/,|&|\/|;|\band\b|\baur\b|\bani\b|आणि/i).map((x) => x.trim()).filter(Boolean);
+  const custom = String(t.captainJokes || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  return { full, call: t.captainNick || full.split(/\s+/)[0] || t.name, nick: t.captainNick || '', loves, custom, line: t.captainLine || '', player: C };
+}
+
+const fill = (text, f) => text.replace(/\{(\w+)\}/g, (_, k) => f[k] ?? '');
+
+// A joke about a team's captain: kind 'intro' | 'buy' | 'war'. '' when there is nothing to say.
+// The organisers' own one-liners join the built-in ones for buys and bidding wars.
+function captainJoke(a, lang, teamId, kind, key) {
+  const c = captainFacts(a, teamId);
+  if (!c || (!c.loves.length && !c.custom.length)) return '';
+  const love = c.loves.length ? pick(c.loves, `${key}:love`) : '';
+  const topic = love && LOVE_TOPICS.find(([, re]) => re.test(love))?.[0];
+  const J = CAPTAIN_JOKES[lang] || CAPTAIN_JOKES.en;
+  const list = [...(love ? (J[topic]?.[kind] || J.any[kind]) : []), ...(kind === 'intro' ? [] : c.custom)];
+  if (!list.length) return '';
+  return ` ${fill(pick(list, `${key}:cap`), { c: c.call, love, t: teamName(a, teamId) })}`;
+}
+// Now and then (1 in `every`) a joke about the captain instead of the usual punchline.
+const captainTurn = (a, key, every) => humourOn(a) && hash(`${key}:ct`) % every === 0;
+
 function intro(a, p, lang) {
   const L = PHRASES[lang];
   // With a single pool its name says nothing about the player, so leave it out.
@@ -222,7 +519,7 @@ function intro(a, p, lang) {
   const wkts = Number(p.wickets) || 0;
   const mat = Number(p.matches) || 0;
   const stats = mat && (runs || wkts) ? L.stats({ mat, runs, wkts, wicketTaker: wkts && wkts * 15 > runs }) : '';
-  return `${p.name}, ${[pool, role].filter(Boolean).join(' ')}${stats ? `, ${stats}` : ''}`;
+  return `${p.nickname ? L.aka(p.name, p.nickname) : p.name}, ${[pool, role].filter(Boolean).join(' ')}${stats ? `, ${stats}` : ''}`;
 }
 
 // Highest price paid so far in this auction, leaving out `exceptPid`.
@@ -244,17 +541,25 @@ function lineForLog(a, e, key, lang) {
       }, key) + punch(a, lang, 'start', key);
     case 'tie':
       return L.tie({ ts: (e.teams || []).map((t) => teamName(a, t)).join(' and '), t: teamName(a, e.team), amt: m(e.amount) }, key);
-    case 'up':
-      return L.up({ how: e.drawn, intro: intro(a, p, lang), base: m(e.amount) }, key) + punch(a, lang, upKind(p), key, { sr: Math.round(Number(p.strikeRate) || 0), wkts: Number(p.wickets) || 0 });
+    case 'up': {
+      // The organisers' own punchline for the player, else a built-in one.
+      const own = String(p.punchline || '').trim();
+      return L.up({ how: e.drawn, intro: intro(a, p, lang), base: m(e.amount) }, key)
+        + (own ? ` ${own}` : punch(a, lang, upKind(p), key, { sr: Math.round(Number(p.strikeRate) || 0), wkts: Number(p.wickets) || 0 }));
+    }
+    case 'intro':
+      return e.team ? teamIntroLine(a, e, key, lang) : L.introTeams({ of: Object.keys(a.teams).length, name: a.meta.name });
     case 'sold': {
       const t = teamName(a, e.team);
       const s = teamSummary(a, e.team);
       const f = { p: p.name, t, amt: m(e.amount), count: s.count, size: r.squadSize, full: s.toBuy === 0, left: m(s.remaining) };
       const tail = ` ${L.squad(f)}${r.purseVisibility === 'everyone' ? L.purse(f) : ''}`;
       const rec = recordPrice(a, e.playerId);
-      if (rec && Number(e.amount) > rec) return L.soldRecord(f) + punch(a, lang, 'soldRecord', key) + tail;
-      if (Number(e.amount) <= basePrice(p, r)) return L.soldBase(f, key) + punch(a, lang, 'soldBase', key) + tail;
-      return L.sold(f, key) + punch(a, lang, 'sold', key) + tail;
+      // Every other sale (when the organisers told us about the captain), a joke about the captain.
+      const cap = captainTurn(a, key, 2) ? captainJoke(a, lang, e.team, 'buy', key) : '';
+      if (rec && Number(e.amount) > rec) return L.soldRecord(f) + (cap || punch(a, lang, 'soldRecord', key)) + tail;
+      if (Number(e.amount) <= basePrice(p, r)) return L.soldBase(f, key) + (cap || punch(a, lang, 'soldBase', key)) + tail;
+      return L.sold(f, key) + (cap || punch(a, lang, 'sold', key)) + tail;
     }
     case 'unsold':
       return (Number(a.meta.round || 1) <= Number(r.unsoldRounds) ? L.unsoldAgain({ p: p.name }, key) : L.unsold({ p: p.name })) + punch(a, lang, 'unsold', key);
@@ -274,13 +579,36 @@ function lineForLog(a, e, key, lang) {
   }
 }
 
+// Introducing a team (control room → Meet the teams): captain with nickname and stats, the
+// vice-captain, the organisers' punchline and, with humour on, a joke about what the captain loves.
+function teamIntroLine(a, e, key, lang) {
+  const L = PHRASES[lang];
+  const t = a.teams[e.team];
+  if (!t) return null;
+  const c = captainFacts(a, e.team);
+  const cp = c.player || {};
+  const mat = Number(cp.matches) || 0;
+  const runs = Number(cp.runs) || 0;
+  const wkts = Number(cp.wickets) || 0;
+  const stats = mat && (runs || wkts) ? L.stats({ mat, runs, wkts, wicketTaker: wkts && wkts * 15 > runs }) : '';
+  const vc = leadersOf(a, e.team).VC?.name || t.vcName || '';
+  const ids = Object.keys(a.teams);
+  return L.introTeam({
+    t: t.name, n: ids.length > 1 ? ids.indexOf(e.team) + 1 : 0, of: ids.length,
+    c: c.full ? (c.nick ? L.aka(c.full, c.nick) : c.full) : '', stats, vc, owner: t.owner || '',
+  }) + (c.line ? ` ${c.line}` : '') + (humourOn(a) ? captainJoke(a, lang, e.team, 'intro', key) : '');
+}
+
 function lineForBid(a, lot, bid, key, lang) {
   if (a.rules.showCurrentBid === false) return null; // bids stay off the screens in this tournament
   const L = PHRASES[lang];
   const f = { t: teamName(a, bid.team), amt: money(bid.amount, a.rules) };
   const p = a.players[a.live.playerId] || {};
   const before = lot.slice(0, -1);
-  const j = (kind) => punch(a, lang, kind, key);
+  // A joke about the bidding team's captain now and then, else the usual punchline.
+  const j = (kind) => (kind === 'bidWar' && captainTurn(a, key, 2) && captainJoke(a, lang, bid.team, 'war', key))
+    || (kind === 'bidJoin' && captainTurn(a, key, 3) && captainJoke(a, lang, bid.team, 'war', key))
+    || punch(a, lang, kind, key);
   if (!before.length) return L.bidFirst(f, key) + j('bidFirst');
   const rec = recordPrice(a, a.live.playerId);
   if (rec && Number(bid.amount) > rec && !before.some((b) => Number(b.amount) > rec)) return L.bidRecord(f) + j('bidRecord');

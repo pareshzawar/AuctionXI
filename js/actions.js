@@ -72,7 +72,7 @@ export async function createAuction({ name, tournament, season, venue, date, org
   const teams = {};
   const codes = { teamCodes: {}, vcCodes: {} };
   for (const [id, t] of Object.entries(copyFrom?.teams || {})) {
-    const { purse, spent, maxBid, carriedOver, releasedValue, captainName, vcName, ...rest } = t; // new season, new captains
+    const { purse, spent, maxBid, carriedOver, releasedValue, captainName, vcName, captainNick, captainLoves, captainLine, captainJokes, ...rest } = t; // new season, new captains
     teams[id] = rest;
     codes.teamCodes[id] = randomCode(6);
     codes.vcCodes[id] = randomCode(6);
@@ -318,6 +318,11 @@ export function log(aid, entry) {
 // Captain (or admin on behalf of a team) raises the bid by one increment.
 // amount: a jump bid called out in the hall ("150!"); by default the next step up.
 export async function placeBid(aid, a, team, source = 'phone', jump = null) {
+  // During a player's introduction captains wait; a bid the auctioneer records opens the bidding.
+  if (a.live?.intro) {
+    if (source === 'phone') throw new Error('The player is being introduced. Bidding opens in a moment.');
+    await openBidding(aid, a);
+  }
   const next = nextBid(a.live, a.rules);
   const amount = jump != null ? Number(jump) : next;
   if (!Number.isFinite(amount)) throw new Error('Enter an amount');
@@ -385,12 +390,30 @@ export async function startPlayer(aid, a, playerId, how = {}) {
   if (p.list === 'cancelled') throw new Error(`${p.name}'s registration is cancelled. Put them back in the auction first (Players tab)`);
   if (p.list === 'waiting') throw new Error(`${p.name} is on the waiting list. Move them into the auction first (Players tab)`);
   if (a.meta.stageView) await db.set(`auctions/${aid}/meta/stageView`, null); // the stage goes back to the auction
+  // The player is introduced first (details, stats, punchline) and bids are refused until the
+  // control room opens the bidding: after rules.playerIntro seconds, or at once with "Open bidding".
+  const intro = Number(a.rules.playerIntro) || 0;
   await db.set(`auctions/${aid}/live`, {
     playerId, status: 'bidding', round: a.meta.round || 1, startedAt: db.now(),
     drawn: how.drawn || null, drawnPool: how.pool || null,
+    intro: intro > 0 ? db.now() + intro * 1000 : null,
     bid: { amount: basePrice(p, a.rules), team: null, at: db.now(), until: null },
   });
   await log(aid, { type: 'up', playerId, amount: basePrice(p, a.rules), drawn: how.drawn || null });
+}
+
+// End the player's introduction: bids are accepted from now on.
+export async function openBidding(aid, a) {
+  if (a.live?.status === 'bidding' && a.live.intro) await db.set(`auctions/${aid}/live/intro`, null);
+}
+
+// Introduce a team on the stage (team: id), or the start of the team introductions (team: null).
+// Written to the log so every screen says the same commentary line and reads it aloud.
+// auto: the console that started it moves on to the next team by itself.
+export async function introduceTeam(aid, a, team, { auto = false } = {}) {
+  if (a.live?.status === 'bidding') throw new Error('Finish the player on the block first');
+  await db.set(`auctions/${aid}/meta/stageView`, { type: 'intro', id: team || null, at: db.now(), auto: auto || null });
+  await log(aid, { type: 'intro', team: team || null });
 }
 
 export async function sell(aid, a) {

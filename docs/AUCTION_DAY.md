@@ -29,6 +29,8 @@ Tip: collect registrations with a Google Form → the responses go to a Google S
 - [ ] QR code from Access and sharing printed or shown at the start so the audience can join
 - [ ] Mic for the auctioneer
 - [ ] Optional: connect the admin laptop to the hall speakers and press *Read aloud on this laptop* for spoken commentary
+- [ ] Optional: fill in *Teams → Captain introductions* (nickname, what the captain loves, a punchline) and players' nicknames and punchlines (*Players → Edit*); refresh stats with *Players → Stats from CricHeroes* a day or two before
+- [ ] Before the first player: *Control room → Big screen extras → Introduce all teams*. Each player is then introduced for a few seconds before bidding opens (press **B** to open it sooner)
 - [ ] Video call (optional): open the stage on the laptop in the call, press `V` for voice, and share it: **Meet** → Present now → *A tab* with *Also share tab audio*; **Zoom** → Share screen with *Share sound* ticked. Steps and per-language links are under *Access and sharing → Present on Zoom or Google Meet*. Mute the laptop's mic while the voice speaks
 - [ ] Show the stage screen before the start (it lists the key rules) and announce them once
 

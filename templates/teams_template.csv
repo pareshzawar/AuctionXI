@@ -1,3 +1,3 @@
-﻿id,name,short_name,color,captain,vice_captain,owner,logo_url
-T1,Wing A Tigers,TIG,#4f9dff,Vikram Rao,Amit Shah,Mr. Kulkarni,
-T2,Wing B Warriors,WAR,#ff8a3d,Sanjay Mehta,,,
+﻿id,name,short_name,color,captain,vice_captain,owner,sponsor,logo_url,captain_nickname,captain_loves,captain_punchline,captain_one_liners
+T1,Wing A Tigers,TIG,#4f9dff,Vikram Rao,Amit Shah,Mr. Kulkarni,Kulkarni Motors,,Crab King,crab,"Never drops a catch, or a crab leg.",Crab party at Vicky's place if the Tigers win! | {c} has already booked the crab curry.
+T2,Wing B Warriors,WAR,#ff8a3d,Sanjay Mehta,,,,,,fish fry,,

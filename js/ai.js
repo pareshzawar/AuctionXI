@@ -193,14 +193,17 @@ export const LANG_NAME = {
 export function playerFacts(p, a, money) {
   const pool = (a.rules.categories || []).length > 1 ? (a.rules.categories.find((c) => c.id === p.category)?.label || '') : '';
   return [
-    `Name: ${p.name}`, p.role && `Role: ${p.role}`, pool && `Pool: ${pool}`,
+    `Name: ${p.name}`, p.nickname && `Nickname: ${p.nickname}`, p.role && `Role: ${p.role}`, pool && `Pool: ${pool}`,
     p.battingHand && `Bats: ${p.battingHand === 'L' ? 'left' : 'right'}-handed`,
     (p.bowlingArm || p.bowlingType) && `Bowls: ${[p.bowlingArm === 'L' ? 'left-arm' : p.bowlingArm === 'R' ? 'right-arm' : '', p.bowlingType || ''].filter(Boolean).join(' ')}`,
     p.matches != null && `Matches: ${p.matches}`, p.runs != null && `Runs: ${p.runs}`, p.strikeRate != null && `Strike rate: ${p.strikeRate}`,
     p.highest && `Highest score: ${p.highest}`, p.wickets != null && `Wickets: ${p.wickets}`, p.economy != null && `Economy: ${p.economy}`,
     p.notes && `Notes: ${p.notes}`,
+    p.punchline && `Organisers' punchline about this player (use it or riff on it): ${p.punchline}`,
   ].filter(Boolean).join('\n');
 }
+
+const captainName = (a, teamId) => Object.values(a.players || {}).find((x) => x.allottedTeam === teamId && x.allottedAs === 'C')?.name || a.teams[teamId]?.captainName || 'the captain';
 
 // A commentary line for one auction event (a player coming up, sold or unsold). Uses only facts
 // the hall can already see; never a team's remaining purse unless purses are shown to everyone.
@@ -221,6 +224,7 @@ export async function aiCommentLine(a, e, lang, money) {
     e.type === 'sold' ? `Squad of ${team?.name} now: ${owned} of ${r.squadSize}` : '',
     e.type === 'sold' && record ? `Highest price so far in this auction: ${amt(record)}${Number(e.amount) >= record ? ' (this sale is the new record)' : ''}` : '',
     `Players sold so far: ${sold.length}`,
+    e.type === 'sold' && team && (team.captainNick || team.captainLoves) ? `Captain of ${team.name}: ${[captainName(a, e.team), team.captainNick && `known as ${team.captainNick}`, team.captainLoves && `loves ${team.captainLoves} (a friendly joke about this is welcome)`].filter(Boolean).join(', ')}` : '',
     r.purseVisibility === 'everyone' && team ? `${team.name} points left: ${amt(Number(team.purse ?? r.purse) - Number(team.spent || 0))}` : '',
   ].filter(Boolean).join('\n');
   const text = await askAI({

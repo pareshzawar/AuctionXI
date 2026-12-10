@@ -47,6 +47,9 @@ export const DEFAULT_RULES = {
   commentary: true, // live commentary lines on the stage, phones and console
   commentaryLang: 'en', // 'en' | 'hi' (Hinglish) | 'mr' (Marathi); each device can switch
   humour: 'high', // 'high' = punchlines in the commentary, 'normal' = plain
+  // Seconds each player is introduced (details, stats, punchline, commentary) before bids are
+  // accepted; the control room can open the bidding sooner. 0 = bidding opens at once.
+  playerIntro: 8,
   houseRules: [],
 };
 
