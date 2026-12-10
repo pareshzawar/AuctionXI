@@ -173,10 +173,30 @@ function renderStage() {
              ${meta.status === 'setup' ? stageRules() : ''}</div></div>`}
       </div>
       ${A.meta.sfx !== false && !soundReady() ? '<div class="stage-sound-hint">Click anywhere once to turn on the gavel sound</div>' : ''}
-      ${A.rules.commentary === false ? '<div></div>' : `<div class="stage-comm${commIsNew('stage')}"><span class="stage-label"><span class="comm-mic"></span>Commentary${voice.on ? ` · ${esc(voice.current(commLang()) || 'voice on')}` : ''}</span><p>${esc(commentator.lines[0]?.text || 'Commentary appears here as the auction runs.')}</p></div>`}
+      ${A.rules.commentary === false ? '<div></div>' : `<div class="stage-comm${commIsNew('stage')}"><span class="stage-label"><span class="comm-mic"></span>Commentary${voice.on ? ` · ${esc(voice.current(commLang()) || 'voice on')}` : ''}</span><p><span>${esc(commentator.lines[0]?.text || 'Commentary appears here as the auction runs.')}</span></p></div>`}
       <section class="stage-teams" style="--n:${Math.min(Math.max(n, 1), 8)}">${purses(A, { size: 'stage', viewer: viewer() })}</section>
       <div class="stage-ticker">${ticker(A, { size: 'stage', scroll: true }) || '<div style="height:64px"></div>'}</div>
     </div></div>`;
+  fitStageComm();
+}
+
+// Makes the stage commentary line fit its bar without cutting it off. Long lines (Meet the teams,
+// captain jokes) used to end in "…" after two lines. The stage is a fixed 1920 x 1080 canvas, so
+// this measures the same on every screen: normal size if it fits in 3 lines, a smaller font for
+// up to 4 lines, else it scrolls slowly up to the end and back (--comm-shift = how far, in px).
+function fitStageComm() {
+  const bar = document.querySelector('.stage-comm');
+  const p = bar?.querySelector('p');
+  if (!p) return;
+  const overflow = () => p.scrollHeight - p.clientHeight;
+  if (overflow() <= 1) return; // fits at the normal size
+  bar.classList.add('is-long');
+  const extra = overflow();
+  if (extra <= 1) return; // fits at the smaller size
+  bar.style.setProperty('--comm-shift', `${extra}px`);
+  // About 2.5 s per hidden line of 30px, at least 8 s, so it can be read aloud as it moves.
+  bar.style.setProperty('--comm-scroll-time', `${Math.max(8, Math.round((extra / 30) * 2.5 + 6))}s`);
+  bar.classList.add('is-scroll');
 }
 
 // Beside a player's profile on the stage (shown by the organisers outside bidding).
